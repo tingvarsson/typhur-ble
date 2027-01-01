@@ -71,6 +71,8 @@ CMD_STATUS_REQUEST = "device:status:request"
 STATUS_REPORT_SUFFIX = ":status:report"
 PROBE_SEARCH_SUFFIX = ":probe:search"
 
+COOKING_MODES = ("smart", "manual")
+
 # BT:apply:trust modes. The app pairs a new base with "pair" and starts later
 # sessions with "direct".
 MODE_PAIR = "pair"
@@ -158,6 +160,7 @@ COOKING_STATES = [
     "error",
     "lost",
 ]
+ACTIVE_COOKING_STATES = ("cooking", "remove", "resting", "ready")
 GLOBAL_STATUSES = ["online", "offline", "cooking", "error", "upgrading", "probe-pairing"]
 BATTERY_STATUSES = ["normal", "charging", "charged"]
 
@@ -504,6 +507,7 @@ class ProbeStatus:
     elapsed_seconds: int | None
     total_seconds: int | None
     remaining_seconds: int | None
+    cooking_mode: str | None  # "smart" or "manual"
     raw: dict[str, Any] = field(repr=False, compare=False)
 
     @property
@@ -567,6 +571,7 @@ def parse_probe(raw: dict[str, Any], index: int) -> ProbeStatus:
         elapsed_seconds=_int(raw.get("curCookSec")),
         total_seconds=_int(raw.get("totalCookSec")),
         remaining_seconds=_int(raw.get("curRemainedSec")),
+        cooking_mode=_str(raw.get("cookingMode")),
         raw=raw,
     )
 

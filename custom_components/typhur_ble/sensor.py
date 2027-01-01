@@ -26,7 +26,9 @@ from homeassistant.helpers.typing import StateType
 from . import TyphurConfigEntry
 from .entity import TyphurEntity, TyphurProbeEntity, probe_slots
 from .protocol import (
+    ACTIVE_COOKING_STATES,
     BATTERY_STATUSES,
+    COOKING_MODES,
     COOKING_STATES,
     GLOBAL_STATUSES,
     NUM_SENSORS,
@@ -130,6 +132,13 @@ PROBE_SENSORS: tuple[TyphurProbeSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=COOKING_STATES,
         value_fn=lambda p: p.cooking_state,
+    ),
+    TyphurProbeSensorEntityDescription(
+        key="cooking_mode",
+        translation_key="probe_cooking_mode",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(COOKING_MODES),
+        value_fn=lambda p: p.cooking_mode if p.cooking_state in ACTIVE_COOKING_STATES else None,
     ),
     TyphurProbeSensorEntityDescription(
         key="elapsed",

@@ -250,6 +250,13 @@ def test_floats_accepted():
     assert probe.temperature == 134.2 and probe.battery == 50
 
 
+def test_active_cooking_states():
+    # The states with a cook under way. Before and after, a probe may still
+    # report the mode of an earlier cook.
+    assert protocol.ACTIVE_COOKING_STATES == ("cooking", "remove", "resting", "ready")
+    assert set(protocol.ACTIVE_COOKING_STATES) <= set(protocol.COOKING_STATES)
+
+
 # --- Advertisement ---------------------------------------------------------
 
 

@@ -120,6 +120,13 @@
           "lost": "Lost"
         }
       },
+      "probe_cooking_mode": {
+        "name": "Probe {probe} cooking mode",
+        "state": {
+          "smart": "Smart",
+          "manual": "Manual"
+        }
+      },
       "probe_elapsed": {
         "name": "Probe {probe} cook time"
       },

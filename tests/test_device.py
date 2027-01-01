@@ -111,6 +111,9 @@ class FakeBase:
         self.client = FakeClient(self)
         self.disconnected_callback = None
         self.received: list[dict] = []
+        # What it reports about itself and its probes; tests change it.
+        self.report = json.loads((FIXTURES / "status_report.json").read_text())
+        self.probes: list[dict] = self.report["cmdData"]["probes"]
         self.frames_in: list[bytes] = []
         self._assembler = protocol.FrameAssembler()
         self._seq = 0
@@ -129,6 +132,9 @@ class FakeBase:
             self._seq += 1
             # Deliver later, as a real notification would arrive.
             loop.call_later(delay, self.client.notify, frame)
+
+    def send_status(self) -> None:
+        self.send({**self.report, "userId": self.owner})
 
     def receipt(self, command: dict, success: bool, error: int | None = None, **extra) -> dict:
         data = {
@@ -172,9 +178,7 @@ class FakeBase:
                 else:
                     self.send(self.receipt(command, False, 11), delay=0.1)
         elif cmd_type == self.answer_status and self.trusted:
-            report = json.loads((FIXTURES / "status_report.json").read_text())
-            report["userId"] = self.owner
-            self.send(report)
+            self.send_status()
 
 
 class FakeClient:
@@ -449,5 +453,26 @@ def test_command_fields():
         assert trust["protocol"] == "BT"
         assert trust["cmdData"]["temperatureUnit"] == "C"
         assert [m["cmdSeqNo"] for m in fake.received] == list(range(1, len(fake.received) + 1))
+
+    _run(scenario())
+
+
+OWNER = "111111111111111111"
+
+
+async def _connected(fake: FakeBase, **kwargs):
+    base, _ = _make(fake, has_user=True, user_id=OWNER, paired=True, **kwargs)
+    await base.connect()
+    return base
+
+
+def test_cooking_mode():
+    async def scenario():
+        fake = FakeBase(owner=OWNER)
+        fake.probes[0]["cookingMode"] = "smart"
+        base = await _connected(fake)
+        assert base.status.probes[1].cooking_mode == "smart"
+        # The probe in the charger doesn't report one.
+        assert base.status.probes[2].cooking_mode is None
 
     _run(scenario())

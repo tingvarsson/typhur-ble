@@ -133,6 +133,7 @@ Probe 1 and the bright probe is Probe 2):
 | Probe *n* target temperature | Sensor | Target set in the app or on the base. *Unknown* when no cook is set up. |
 | Probe *n* battery | Sensor | Probe battery, 0–100 %. |
 | Probe *n* state | Sensor | Standby, charging, charged, cooking, ready, remove from heat, resting, overheated, error, lost and more. |
+| Probe *n* cooking mode | Sensor | Smart or manual, wherever the cook was started. *Unknown* without a cook. |
 | Probe *n* cook time | Sensor | Time since the cook started. |
 | Probe *n* time remaining | Sensor | Estimated time until the target is reached. |
 | Probe *n* problem | Binary sensor | On when the probe reports a failed sensor, overheating or an error. Its attributes list the failed sensors. |
