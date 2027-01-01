@@ -7,6 +7,7 @@ without Home Assistant or a Bluetooth adapter.
 from __future__ import annotations
 
 import asyncio
+import copy
 import importlib.util
 import json
 import logging
@@ -75,6 +76,13 @@ device_module = _load_device()
 
 # --- simulated base ----------------------------------------------------------
 
+# What a base only reports about a probe with a cook.
+COOK_FIELDS = (
+    "cookingMode", "cookUuid", "startClient", "setParams",
+    "totalCookSec", "curCookSec", "curRemainedSec",
+)
+
+
 class FakeChar:
     uuid = protocol.WRITE_CHAR_UUID
     properties = ["write", "write-without-response"]
@@ -116,8 +124,32 @@ class FakeBase:
         self.report = json.loads((FIXTURES / "status_report.json").read_text())
         self.probes: list[dict] = self.report["cmdData"]["probes"]
         self.frames_in: list[bytes] = []
+        # How it treats cook commands; tests change these.
+        self.ignore = False  # answer "success" but do nothing
+        self.refuse: int | None = None  # fail with this error code
+        self.answer_commands = True  # send receipts
+        self.receipt_delay = 0.0  # so that the report overtakes the receipt
+        self.report_changes = True  # send a report when a cook changes
+        self.report_cook_ids = True
+        self.drop_on_command = False  # disconnect instead of handling it
+        self.echoed_id_length = 20  # a WT10 shortens the cmdId in its receipts
+        self.receipt_fields: dict = {}
+        self.failure_fields: dict = {}
+        # IDs of cooks it started, which it may leave out of its reports.
+        self.cook_ids: dict[str, str] = {}
         self._assembler = protocol.FrameAssembler()
         self._seq = 0
+
+    @classmethod
+    def wt03(cls, report: dict) -> FakeBase:
+        """A WT03 in the state of this recorded status report."""
+        fake = cls(owner=OWNER)
+        fake.report = copy.deepcopy(report)
+        fake.probes = fake.report["cmdData"]["probes"]
+        fake.echoed_id_length = 32
+        fake.receipt_fields = {"deviceStatus": "normal"}
+        fake.failure_fields = {"errorCode": 0}
+        return fake
 
     def on_write(self, frame: bytes) -> None:
         self.frames_in.append(frame)
@@ -139,13 +171,13 @@ class FakeBase:
 
     def receipt(self, command: dict, success: bool, error: int | None = None, **extra) -> dict:
         data = {
-            # Bases shorten the echoed cmdId.
-            "cmdId": command["cmdId"][:20],
+            "cmdId": command["cmdId"][: self.echoed_id_length],
             "cmdType": command["cmdType"],
             "executeResult": "success" if success else "failure",
+            **self.receipt_fields,
         }
         if error is not None:
-            data["cmdError"] = error
+            data.update(self.failure_fields, cmdError=error)
         return {
             "cmdId": "dev" + command["cmdId"][:10],
             "cmdSeqNo": 1,
@@ -180,6 +212,73 @@ class FakeBase:
                     self.send(self.receipt(command, False, 11), delay=0.1)
         elif cmd_type == self.answer_status and self.trusted:
             self.send_status()
+        elif cmd_type.endswith(":cooking:action") and self.trusted:
+            self.act_on(command, self.apply)
+
+    def probe(self, color: str) -> dict:
+        return next(p for p in self.probes if p["probeColor"] == color)
+
+    def act_on(self, command: dict, apply) -> None:
+        if self.drop_on_command:
+            self.drop()
+            return
+        error = self.refuse
+        if error is None and not self.ignore:
+            error = apply(command["cmdData"])
+        if self.answer_commands:
+            self.send(self.receipt(command, error is None, error), delay=self.receipt_delay)
+        if error is None and not self.ignore and self.report_changes:
+            self.send_status()
+
+    def apply(self, data: dict) -> int | None:
+        """Act on a cook command; returns the error code if it can't.
+
+        Does what the WT03 in fixtures/wt03_cook.json did.
+        """
+        color = data["probeColor"]
+        probe = self.probe(color)
+        running = probe.get("cookingState") in protocol.ACTIVE_COOKING_STATES
+        if data["cookingAction"] == 1 and probe.get("cookingState") in ("charging", "charged"):
+            return 3
+        if "setParams" in data:  # it only keeps whole degrees F, rounding down
+            tenths = data["setParams"][0]["setTemperature"] // 10 * 10
+            data = {**data, "setParams": [{"setTemperature": tenths}]}
+            self.report["cmdData"]["lastSetTemperature"] = tenths
+        if data["cookingAction"] == 1 and running:
+            # The running cook gets a new target; another cook can't replace it.
+            if data["cookUuid"] != probe.get("cookUuid", self.cook_ids.get(color)):
+                return 8
+            probe["setParams"] = data["setParams"]
+        elif data["cookingAction"] == 1:
+            self.cook_ids[color] = data["cookUuid"]
+            probe.update(
+                cookingState="cooking",
+                cookingMode=data["cookingMode"],
+                setParams=data["setParams"],
+                cookUuid=data["cookUuid"],
+                startClient=data["startClient"],
+                totalCookSec=0,
+                curCookSec=0,
+                curRemainedSec=None,
+            )
+            probe.pop("standbySec", None)
+            if not self.report_cook_ids:
+                del probe["cookUuid"]
+        elif data["cookingAction"] == 4:
+            probe["cookingState"] = "resting"
+        elif data["cookingAction"] in (2, 5):  # stop, finish
+            probe.update(cookingState="standby", standbySec=0)
+            for key in COOK_FIELDS:
+                probe.pop(key, None)
+
+    def move(self, color: str, state: str) -> None:
+        """Move a probe's cook to another state, as the base does on its own."""
+        self.probe(color)["cookingState"] = state
+        self.send_status()
+
+    def drop(self) -> None:
+        self.client.connected = False
+        self.disconnected_callback(self.client)
 
 
 class FakeClient:
@@ -189,6 +288,7 @@ class FakeClient:
         self.services = FakeServices()
         self.mtu_size = 100
         self._callback = None
+        self.hang = False  # writes never finish, as on a stuck link
 
     @property
     def is_connected(self) -> bool:
@@ -199,6 +299,8 @@ class FakeClient:
 
     async def write_gatt_char(self, _char, data, response=True) -> None:
         assert len(data) <= self.mtu_size - 3
+        if self.hang:
+            await asyncio.Event().wait()
         self.base.on_write(bytes(data))
 
     def notify(self, frame: bytes) -> None:
@@ -467,14 +569,31 @@ async def _connected(fake: FakeBase, **kwargs):
     return base
 
 
-def test_cooking_mode():
+def test_cooking_mode_cook_id_and_starting_client():
     async def scenario():
         fake = FakeBase(owner=OWNER)
         fake.probes[0]["cookingMode"] = "smart"
         base = await _connected(fake)
-        assert base.status.probes[1].cooking_mode == "smart"
-        # The probe in the charger doesn't report one.
-        assert base.status.probes[2].cooking_mode is None
+        probe = base.status.probes[1]
+        assert probe.cooking_mode == "smart"
+        assert probe.cook_id == "aa11bb22cc33dd44ee55ff6600778899"
+        assert probe.start_client == "android"
+        # The probe in the charger reports none of them.
+        idle = base.status.probes[2]
+        assert (idle.cooking_mode, idle.cook_id, idle.start_client) == (None, None, None)
+
+    _run(scenario())
+
+
+def test_base_that_leaves_out_the_cook_id():
+    async def scenario():
+        fake = FakeBase(owner=OWNER)
+        fake.probes[0]["cookingMode"] = "manual"
+        del fake.probes[0]["cookUuid"]
+        base = await _connected(fake)
+        probe = base.status.probes[1]
+        assert probe.cook_id is None
+        assert probe.cooking_mode == "manual"
 
     _run(scenario())
 
@@ -501,7 +620,7 @@ def test_logged_messages_mask_ids(caplog):
     assert "BT:apply:trust" in caplog.text and "WT04:status:report" in caplog.text
     assert base.mask(COOK_ID) in caplog.text
     # Masking is only for the log: the readings keep the real IDs.
-    assert base.status.probes[1].raw["cookUuid"] == COOK_ID
+    assert base.status.probes[1].cook_id == COOK_ID
 
 
 def test_variants_of_id_fields_are_masked():

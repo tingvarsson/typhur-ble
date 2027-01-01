@@ -31,6 +31,14 @@ async def async_get_config_entry_diagnostics(
             "zstd_backend": BACKEND,
             "advertisement": asdict(base.advertisement) if base.advertisement else None,
             "last_receipt": asdict(base.last_receipt) if base.last_receipt else None,
+            # Masked too: a reply can name an ID in its text.
+            "last_commands": {
+                suffix.strip(":"): {
+                    "command": base.mask(sent.message),
+                    "reply": base.mask(asdict(sent.receipt)) if sent.receipt else None,
+                }
+                for suffix, sent in base.last_commands.items()
+            },
             "last_status_message": status.raw if status else None,
             "last_unknown_message": base.last_unknown_message,
         },

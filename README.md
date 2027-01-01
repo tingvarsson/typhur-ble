@@ -1,13 +1,14 @@
 # Typhur BLE for Home Assistant
 
 A custom [Home Assistant](https://www.home-assistant.io/) integration that
-connects to Typhur wireless meat thermometers over Bluetooth and shows
-live probe temperatures, ambient temperatures, cook state and battery levels
-in Home Assistant.
+connects to Typhur wireless meat thermometers over Bluetooth. It shows live
+probe temperatures, ambient temperatures, cook state and battery levels in
+Home Assistant, and can start, change and stop cooks.
 
 - **Local only.** It talks to the base station directly over Bluetooth LE, with no Typhur account or cloud.
 - **Automatic discovery.** Home Assistant finds the base station when it is switched on and in range.
 - **Push updates.** Readings arrive as soon as the base station sends them.
+- **Cook control.** Start, change and stop Smart and Manual cooks from a dashboard or an automation.
 - **No extra Python packages.** Nothing is installed when the integration loads.
 
 > [!NOTE]
@@ -26,7 +27,9 @@ in Home Assistant.
 | WT10 | Typhur Sync Gold Lite | 1 |
 
 The probes don't connect to Home Assistant themselves; the base station
-relays their readings. Typhur's air fryers and ovens only use Bluetooth for setting the Wi-Fi and are not supported by this integration.
+relays their readings. Cook control has been tested on a WT03 (Sync Dual) with
+firmware 58 only. The other models should use the same commands, but are
+untested. Typhur's air fryers and ovens only use Bluetooth for setting the Wi-Fi and are not supported by this integration.
 
 ## Requirements
 
@@ -130,7 +133,7 @@ Probe 1 and the bright probe is Probe 2):
 |---|---|---|
 | Probe *n* temperature | Sensor | Internal (food) temperature. |
 | Probe *n* ambient temperature | Sensor | Temperature around the probe's handle end (the grill or oven). |
-| Probe *n* target temperature | Sensor | Target set in the app or on the base. *Unknown* when no cook is set up. |
+| Probe *n* target temperature | Sensor | Target of the cook, as the base station reports it. *Unknown* when no cook is set up. |
 | Probe *n* battery | Sensor | Probe battery, 0–100 %. |
 | Probe *n* state | Sensor | Standby, charging, charged, cooking, ready, remove from heat, resting, overheated, error, lost and more. |
 | Probe *n* cooking mode | Sensor | Smart or manual, wherever the cook was started. *Unknown* without a cook. |
@@ -150,6 +153,51 @@ device page if you want them:
   each probe. The probe temperature is normally the lowest of these.
 - **Wi-Fi signal**, **Wi-Fi configured** and **Connection**: the base
   station's Wi-Fi state.
+
+## Controlling a cook
+
+The base station runs the cook, not Home Assistant. A cook carries on if
+Bluetooth drops or Home Assistant restarts, and can be changed or stopped again
+once the connection is back. Cooks started on the base or in the Typhur app can
+be controlled too.
+
+There are two kinds of cook:
+
+- **Smart** tells you when to take the food off the heat, and then lets it rest.
+- **Manual** only tells you when the target is reached.
+
+### Controls
+
+Each probe has these on the device page:
+
+| Entity | Type | Description |
+|---|---|---|
+| Probe *n* target | Number | Target for the next cook. During a cook, it changes the target of that cook only. |
+| Probe *n* mode | Select | Smart or manual, for the next cook. The mode of a running cook can't be changed. |
+| Probe *n* start | Button | Starts a cook with the chosen target and mode. |
+| Probe *n* taken out | Button | Tells the base station that the food is off the heat, so that it goes on to resting. Available only while the state is *Remove from heat*. |
+| Probe *n* stop | Button | Stops the cook. |
+
+Take the probe out of the charger and wait for the state *Standby* before you
+start. The controls are unavailable while Home Assistant isn't connected to the
+base station.
+
+A command counts as done when the base station reports the change. Otherwise you
+get an error that says what went wrong. Commands are never sent again by
+themselves, so if the error says that a command may or may not have worked,
+look at the base station before you try again.
+
+### Limits
+
+- The base station keeps targets in whole °F, so a target in °C can be up to
+  0.3 °C off. If you choose 56 °C, the target sensor shows 56.1 °C.
+- A Smart cook can go straight from cooking to resting, or show *Remove from
+  heat* for only a few seconds. Don't rely on that state alone for an alert.
+- Putting the probe in its charger ends the cook.
+- If a base station leaves the cook ID out of its reports, Home Assistant can only
+  change or stop a cook that it started itself, and only until the connection
+  drops. The WT03 reports the ID.
+- Alarms can't be silenced, and food presets aren't available.
 
 ## Options
 
@@ -257,6 +305,8 @@ BluFi protocol with encryption turned off. The integration:
 3. Sends `device:status:request`. The base station replies with
    `<model>:status:report` messages holding the probe readings, and pushes more on
    its own.
+4. Sends a command when you control a cook, and waits up to 10 seconds for the
+   base station to report the change.
 
 Each message is JSON, zstd-compressed and wrapped with two CRC-16 checksums.
 The integration decompresses with Python's built-in `compression.zstd` when

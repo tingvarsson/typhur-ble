@@ -151,7 +151,74 @@
     "button": {
       "probe_reconnect": {
         "name": "Reconnect probe {probe}"
+      },
+      "probe_start": {
+        "name": "Probe {probe} start"
+      },
+      "probe_taken_out": {
+        "name": "Probe {probe} taken out"
+      },
+      "probe_stop": {
+        "name": "Probe {probe} stop"
       }
+    },
+    "number": {
+      "probe_target": {
+        "name": "Probe {probe} target"
+      }
+    },
+    "select": {
+      "probe_mode": {
+        "name": "Probe {probe} mode",
+        "state": {
+          "smart": "Smart",
+          "manual": "Manual"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "probe_not_ready": {
+      "message": "Probe {probe} isn't ready. Take it out of the charger, wait until its state is Standby, and try again."
+    },
+    "target_not_accepted": {
+      "message": "The base station doesn't accept this target for probe {probe}. Choose another one between {min} and {max}."
+    },
+    "cook_state_unknown": {
+      "message": "The base station doesn't report whether probe {probe} has a cook, so nothing was changed. Try again once its state is known. If it is Lost, move the probe closer to the base station."
+    },
+    "cook_already_active": {
+      "message": "Probe {probe} already has a cook. Change its target, or stop it before you start another."
+    },
+    "not_cooking": {
+      "message": "Probe {probe} has no cook. Start one first."
+    },
+    "not_in_remove": {
+      "message": "The base station isn't asking for the food on probe {probe} to be taken off the heat. Try again when the state of the probe is Remove from heat."
+    },
+    "cook_not_controllable": {
+      "message": "Home Assistant can't control the cook on probe {probe}, because the base station doesn't report enough about it. Use the base station instead."
+    },
+    "command_refused": {
+      "message": "The base station refused the command for probe {probe}: {reason}. Check its screen, then try again."
+    },
+    "no_effect": {
+      "message": "The base station accepted the command, but nothing changed on probe {probe}. Use the base station instead. If this keeps happening, a firmware update of the base station may help."
+    },
+    "other_target": {
+      "message": "The cook on probe {probe} is running, but the base station set its target to {target}. Change the target if that isn't right."
+    },
+    "no_answer": {
+      "message": "The base station didn't answer, so the command may or may not have worked. Check probe {probe} on the base station before you try again."
+    },
+    "connection_lost": {
+      "message": "The connection to the base station was lost, so the command may or may not have worked. Check probe {probe} on the base station before you try again."
+    },
+    "no_target_chosen": {
+      "message": "Probe {probe} has no target temperature yet. Set one, then start the cook."
+    },
+    "mode_fixed": {
+      "message": "The mode of the running cook on probe {probe} can't be changed. To use another mode, stop the cook and start a new one."
     }
   }
 }

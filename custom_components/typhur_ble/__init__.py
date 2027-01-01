@@ -18,7 +18,13 @@ from .const import (
 from .coordinator import TyphurCoordinator
 from .device import TyphurBase
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+]
 
 type TyphurConfigEntry = ConfigEntry[TyphurCoordinator]
 

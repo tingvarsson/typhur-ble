@@ -70,8 +70,23 @@ CMD_RECEIPT = "device:cmd:receipt"
 CMD_STATUS_REQUEST = "device:status:request"
 STATUS_REPORT_SUFFIX = ":status:report"
 PROBE_SEARCH_SUFFIX = ":probe:search"
+COOKING_ACTION_SUFFIX = ":cooking:action"
+
+# cookingAction values.
+COOK_START = 1
+COOK_STOP = 2
+COOK_BEGIN_RESTING = 4
+# Ends a ready cook; the app sends it instead of stop on these models.
+COOK_FINISH = 5
+FINISH_MODELS = ("WT01", "WT10", "WT11", "WT13")
 
 COOKING_MODES = ("smart", "manual")
+DEFAULT_COOKING_MODE = "smart"
+# The app knows "android", "ios" and "device"; this is what cooks started here say.
+START_CLIENT = "android"
+# Degrees F; the wider of the two ranges the app uses.
+MIN_TARGET = 32
+MAX_TARGET = 212
 
 # BT:apply:trust modes. The app pairs a new base with "pair" and starts later
 # sessions with "direct".
@@ -375,6 +390,40 @@ def trust_data(user_id: str, temperature_unit: str, mode: str = MODE_DIRECT) -> 
     }
 
 
+def start_data(color: str, mode: str, cook_id: str, target_tenths: int) -> dict[str, Any]:
+    """cmdData that starts a cook. The target is in degrees F x 10."""
+    return {
+        "cookingAction": COOK_START,
+        "probeColor": color,
+        "cookingMode": mode,
+        "cookUuid": cook_id,
+        "startClient": START_CLIENT,
+        "setParams": [{"setTemperature": target_tenths}],
+        "cookingData": {
+            "dataType": "manual",
+            "dataId": "",
+            "dataName": f"{mode.capitalize()} cook",
+            "dataImgUrl": "",
+        },
+    }
+
+
+def target_data(
+    color: str, mode: str, cook_id: str, start_client: str, target_tenths: int
+) -> dict[str, Any]:
+    """cmdData that changes a running cook's target: a start that names that cook."""
+    return {
+        **start_data(color, mode, cook_id, target_tenths),
+        "startClient": start_client,
+        "cookingData": None,
+    }
+
+
+def action_data(action: int, color: str, cook_id: str) -> dict[str, Any]:
+    """cmdData that stops, finishes or begins resting a running cook."""
+    return {"cookingAction": action, "probeColor": color, "cookUuid": cook_id}
+
+
 def encode_command(command: dict[str, Any]) -> bytes:
     return pack_envelope(json.dumps(command, separators=(",", ":")).encode())
 
@@ -508,7 +557,21 @@ class ProbeStatus:
     total_seconds: int | None
     remaining_seconds: int | None
     cooking_mode: str | None  # "smart" or "manual"
+    cook_id: str | None
+    start_client: str | None  # "android", "ios" or "device"
     raw: dict[str, Any] = field(repr=False, compare=False)
+
+    @property
+    def is_idle(self) -> bool:
+        """True only if the report says the probe has no cook.
+
+        "lost" and unknown states say nothing about the cook.
+        """
+        return (
+            self.cooking_state in COOKING_STATES
+            and self.cooking_state != "lost"
+            and self.cooking_state not in ACTIVE_COOKING_STATES
+        )
 
     @property
     def failed_sensors(self) -> list[int]:
@@ -572,6 +635,8 @@ def parse_probe(raw: dict[str, Any], index: int) -> ProbeStatus:
         total_seconds=_int(raw.get("totalCookSec")),
         remaining_seconds=_int(raw.get("curRemainedSec")),
         cooking_mode=_str(raw.get("cookingMode")),
+        cook_id=_str(raw.get("cookUuid")),
+        start_client=_str(raw.get("startClient")),
         raw=raw,
     )
 
