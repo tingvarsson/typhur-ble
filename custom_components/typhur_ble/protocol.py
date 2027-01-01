@@ -71,6 +71,7 @@ CMD_STATUS_REQUEST = "device:status:request"
 STATUS_REPORT_SUFFIX = ":status:report"
 PROBE_SEARCH_SUFFIX = ":probe:search"
 COOKING_ACTION_SUFFIX = ":cooking:action"
+SETTING_MODIFY_SUFFIX = ":setting:modify"
 
 # cookingAction values.
 COOK_START = 1
@@ -474,6 +475,7 @@ class Receipt:
     error_code: int | None
     error_reason: str | None
     user_id: str | None
+    settings: dict[str, str | None] = field(default_factory=dict)
 
     @property
     def error_text(self) -> str | None:
@@ -495,7 +497,49 @@ def parse_receipt(message: dict[str, Any]) -> Receipt:
         error_code=error_code if isinstance(error_code, int) and not isinstance(error_code, bool) else None,
         error_reason=data.get("errorReason") if isinstance(data.get("errorReason"), str) else None,
         user_id=user_id if isinstance(user_id, str) and user_id else None,
+        settings=parse_settings(data),
     )
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True, frozen=True)
+class Setting:
+    """A setting of the base: its field in messages, and each option's value."""
+
+    field: str
+    options: dict[str, str | int]
+
+
+SETTINGS = {
+    "volume": Setting("volume", {"high": "high", "low": "low", "mute": "mute"}),
+    "screen_brightness": Setting(
+        "screenBrightness", {"low": "low", "medium": "medium", "high": "high"}
+    ),
+    "screen_sleep": Setting(
+        "screenSleepTime", {"5_minutes": 300, "10_minutes": 600, "30_minutes": 1800}
+    ),
+    "ready_alarm": Setting(
+        "readyNotification",
+        {"three_times": 3, "1_minute": 46, "5_minutes": 231, "continuous": 0},
+    ),
+}
+
+
+def parse_settings(data: dict[str, Any]) -> dict[str, str | None]:
+    """The option of each setting that the message names; None if it isn't a known one."""
+    settings: dict[str, str | None] = {}
+    for key, setting in SETTINGS.items():
+        reported = data.get(setting.field)
+        if reported is None:
+            continue
+        if key == "volume" and reported == "medium":
+            reported = "high"  # as the app shows it
+        settings[key] = next((o for o, v in setting.options.items() if v == reported), None)
+    return settings
 
 
 # ---------------------------------------------------------------------------
@@ -601,6 +645,7 @@ class BaseStatus:
     wifi_configured: bool | None
     error_code: int | None
     probes: dict[int, ProbeStatus]
+    settings: dict[str, str | None]
     raw: dict[str, Any] = field(repr=False, compare=False)
 
 
@@ -667,6 +712,7 @@ def parse_status(message: dict[str, Any]) -> BaseStatus:
         wifi_configured=wifi_configured if isinstance(wifi_configured, bool) else None,
         error_code=_int(data.get("errorCode")),
         probes=probes,
+        settings=parse_settings(data),
         raw=message,
     )
 

@@ -35,6 +35,10 @@ def probe_slots(base: TyphurBase) -> range:
     return range(1, MODEL_PROBE_COUNTS.get(base.model or "", MAX_PROBES) + 1)
 
 
+def base_unique_id(base: TyphurBase, key: str) -> str:
+    return f"{base.address}_{key}"
+
+
 def probe_unique_id(base: TyphurBase, slot: int, key: str) -> str:
     return f"{base.address}_probe{slot}_{key}"
 
@@ -48,7 +52,7 @@ class TyphurEntity(Entity):
     def __init__(self, coordinator: TyphurCoordinator, description: EntityDescription) -> None:
         self.coordinator = coordinator
         self.entity_description = description
-        self._attr_unique_id = f"{coordinator.base.address}_{description.key}"
+        self._attr_unique_id = base_unique_id(coordinator.base, description.key)
         self._attr_device_info = device_info(coordinator)
 
     @property

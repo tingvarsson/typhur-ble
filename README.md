@@ -27,9 +27,9 @@ Home Assistant, and can start, change and stop cooks.
 | WT10 | Typhur Sync Gold Lite | 1 |
 
 The probes don't connect to Home Assistant themselves; the base station
-relays their readings. Cook control has been tested on a WT03 (Sync Dual) with
-firmware 58 only. The other models should use the same commands, but are
-untested. Typhur's air fryers and ovens only use Bluetooth for setting the Wi-Fi and are not supported by this integration.
+relays their readings. Cook control and the base station settings have been
+tested on a WT03 (Sync Dual) with firmware 58 only. The other models should use
+the same commands, but are untested. Typhur's air fryers and ovens only use Bluetooth for setting the Wi-Fi and are not supported by this integration.
 
 ## Requirements
 
@@ -262,6 +262,21 @@ action fails with an error and the cook isn't affected.
   drops. The WT03 reports the ID.
 - Alarms can't be silenced, and food presets aren't available.
 
+## Base station settings
+
+| Entity | Type | Options |
+|---|---|---|
+| Volume | Select | High, low or mute |
+| Screen brightness | Select | Low, medium or high |
+| Screen sleep | Select | After 5, 10 or 30 minutes |
+| Ready alarm | Select | Three times, 1 minute, 5 minutes or until stopped |
+
+A setting appears once the base station has reported it. The WT03 reports only
+the volume all the time, and the other three when Home Assistant connects. If
+you change one of those three on the base station itself, Home Assistant shows
+it after the next connection. If you change one in Home Assistant, the base
+station's reply is the only confirmation until then.
+
 ## Options
 
 Open the integration's **Configure** dialog to choose the **base display
@@ -368,8 +383,9 @@ BluFi protocol with encryption turned off. The integration:
 3. Sends `device:status:request`. The base station replies with
    `<model>:status:report` messages holding the probe readings, and pushes more on
    its own.
-4. Sends a command when you control a cook, and waits up to 10 seconds for the
-   base station to report the change.
+4. Sends a command when you control a cook or change a setting, and waits up to
+   10 seconds for the base station to report the change. For a setting that its
+   reports leave out, the base station's "success" reply has to do.
 
 Each message is JSON, zstd-compressed and wrapped with two CRC-16 checksums.
 The integration decompresses with Python's built-in `compression.zstd` when

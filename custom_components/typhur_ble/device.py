@@ -10,6 +10,7 @@ import json
 import logging
 import secrets
 import time
+from types import MappingProxyType
 from typing import Any
 import uuid
 
@@ -42,6 +43,8 @@ from .protocol import (
     NOTIFY_CHAR_UUID,
     PLACEHOLDER_USER_ID,
     PROBE_SEARCH_SUFFIX,
+    SETTING_MODIFY_SUFFIX,
+    SETTINGS,
     START_CLIENT,
     WRITE_CHAR_UUID,
     Advertisement,
@@ -74,7 +77,7 @@ _RECEIPT_TIMEOUT = 10.0
 _CONFIRM_TIMEOUT = 35.0
 # Seconds to wait for the first status report after asking for one.
 _STATUS_TIMEOUT = 10.0
-# Seconds for a cook command, from sending it to seeing the change.
+# Seconds for a cook or settings command, from sending it to seeing the change.
 _COMMAND_TIMEOUT = 10.0
 # Ask for a status report if the change hasn't shown up after this long.
 _REPORT_WAIT = 2.0
@@ -167,6 +170,10 @@ class CookIdUnknown(CommandError):
 
 class CookDetailsUnknown(CommandError):
     """The base leaves out what the command needs; use the base station."""
+
+
+class SettingNotReported(CommandError):
+    """The base doesn't have this setting, or doesn't say so."""
 
 
 class CommandRefused(CommandError):
@@ -308,12 +315,14 @@ class TyphurBase:
         self._on_save: Callable[[dict[str, Any]], None] | None = None
 
         self.status: BaseStatus | None = None
+        # The latest option of each setting the base has named, None if unknown.
+        self.settings: dict[str, str | None] = {}
         self.advertisement: Advertisement | None = None
         self.last_message_monotonic: float | None = None
         self.last_status_monotonic: float | None = None
         self.last_receipt: Receipt | None = None
         self.last_unknown_message: dict[str, Any] | None = None
-        # The last cook command, by cmdType suffix, for diagnostics.
+        # The last cook and settings commands, by cmdType suffix, for diagnostics.
         self.last_commands: dict[str, SentCommand] = {}
         self.trusted: bool | None = None
 
@@ -326,7 +335,7 @@ class TyphurBase:
         self._cmd_seq_no = 0
         self._pending: dict[str, asyncio.Queue[Any]] = {}
         self._status_event = asyncio.Event()
-        # Cook commands run one at a time; this gets the reports meanwhile.
+        # Cook and settings commands run one at a time; this gets the reports meanwhile.
         self._command_lock = asyncio.Lock()
         self._command_events: asyncio.Queue[Receipt | BaseStatus | None] | None = None
         self._own_cooks: dict[int, _OwnCook] = {}
@@ -886,6 +895,40 @@ class TyphurBase:
             )
             return status.probes[slot]
 
+    # -- settings ----------------------------------------------------------
+
+    async def change_setting(self, key: str, option: str) -> bool:
+        """Change one of the SETTINGS. Raises CommandError if it fails.
+
+        True once the base has shown the change. A WT03 leaves most settings out
+        of its status reports, and names them only when a session starts. For
+        those its "success" has to do, and this returns False.
+        """
+        setting = SETTINGS[key]
+        value = setting.options[option]
+        async with self._command_lock:
+            if not self.connected:
+                raise ConnectionLost("not connected to the base station")
+            if key not in self.settings or not self.model:
+                raise SettingNotReported(f"the base station doesn't report {key}")
+            in_reports = self.status is not None and key in self.status.settings
+
+            def confirmed(event: Receipt | BaseStatus) -> bool:
+                if in_reports and isinstance(event, Receipt):
+                    return False
+                if key in event.settings:
+                    return event.settings[key] == option
+                return isinstance(event, Receipt)
+
+            event = await self._send_confirmed(
+                SETTING_MODIFY_SUFFIX, {setting.field: value}, confirmed
+            )
+            if key in event.settings:
+                return True
+            self.settings[key] = option
+        self._notify_listeners()
+        return False
+
     # -- commands that are checked -----------------------------------------
 
     async def _send_confirmed(
@@ -894,7 +937,7 @@ class TyphurBase:
         data: dict[str, Any],
         confirmed: Callable[[Receipt | BaseStatus], bool],
         *,
-        refusals: Mapping[int, type[CommandError]],
+        refusals: Mapping[int, type[CommandError]] = MappingProxyType({}),
         hint: str = "",
     ) -> Receipt | BaseStatus:
         """Send a command once and return the message that confirms its effect.
@@ -1168,10 +1211,14 @@ class TyphurBase:
                 if answers(cmd_id):
                     queue.put_nowait(receipt)
                     break
+            if receipt.success and receipt.settings:
+                self.settings.update(receipt.settings)
+                return True
             return False
         if is_status_report(message):
             status = parse_status(message)
             self.status = status
+            self.settings.update(status.settings)
             self.last_status_monotonic = time.monotonic()
             self._status_event.set()
             self._follow_cooks()

@@ -1,21 +1,33 @@
-"""The mode of each probe's cook."""
+"""Choices: the mode of each probe's cook, and the settings of the base."""
 
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from . import TyphurConfigEntry
-from .entity import TyphurProbeEntity, probe_slots
-from .errors import cook_errors
-from .protocol import COOKING_MODES
+from .const import DOMAIN
+from .entity import TyphurEntity, TyphurProbeEntity, base_unique_id, probe_slots
+from .errors import cook_errors, setting_errors
+from .protocol import COOKING_MODES, SETTINGS
 
 MODE = SelectEntityDescription(
     key="mode",
     translation_key="probe_mode",
     options=list(COOKING_MODES),
+)
+SETTING_SELECTS = tuple(
+    SelectEntityDescription(
+        key=key,
+        translation_key=key,
+        options=list(setting.options),
+        entity_category=EntityCategory.CONFIG,
+    )
+    for key, setting in SETTINGS.items()
 )
 
 
@@ -28,6 +40,24 @@ async def async_setup_entry(
     async_add_entities(
         TyphurModeSelect(coordinator, MODE, slot) for slot in probe_slots(coordinator.base)
     )
+
+    base = coordinator.base
+    registry = er.async_get(hass)
+    missing = {description.key: description for description in SETTING_SELECTS}
+
+    def known(key: str) -> bool:
+        """Whether the base reports the setting, or did before a restart."""
+        return key in base.settings or bool(
+            registry.async_get_entity_id("select", DOMAIN, base_unique_id(base, key))
+        )
+
+    @callback
+    def add_settings() -> None:
+        if keys := [key for key in missing if known(key)]:
+            async_add_entities(TyphurSettingSelect(coordinator, missing.pop(key)) for key in keys)
+
+    add_settings()
+    entry.async_on_unload(base.add_listener(add_settings))
 
 
 class TyphurModeSelect(TyphurProbeEntity, RestoreEntity, SelectEntity):
@@ -52,3 +82,19 @@ class TyphurModeSelect(TyphurProbeEntity, RestoreEntity, SelectEntity):
             mode = data.as_dict().get("next_mode")
             if mode in COOKING_MODES:
                 self.base.next_cook(self.slot).mode = mode
+
+
+class TyphurSettingSelect(TyphurEntity, SelectEntity):
+    """A setting of the base station."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.entity_description.key in self.base.settings
+
+    @property
+    def current_option(self) -> str | None:
+        return self.base.settings.get(self.entity_description.key)
+
+    async def async_select_option(self, option: str) -> None:
+        with setting_errors():
+            await self.base.change_setting(self.entity_description.key, option)

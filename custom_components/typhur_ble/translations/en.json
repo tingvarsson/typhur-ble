@@ -180,6 +180,39 @@
           "smart": "Smart",
           "manual": "Manual"
         }
+      },
+      "volume": {
+        "name": "Volume",
+        "state": {
+          "high": "High",
+          "low": "Low",
+          "mute": "Mute"
+        }
+      },
+      "screen_brightness": {
+        "name": "Screen brightness",
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      },
+      "screen_sleep": {
+        "name": "Screen sleep",
+        "state": {
+          "5_minutes": "After 5 minutes",
+          "10_minutes": "After 10 minutes",
+          "30_minutes": "After 30 minutes"
+        }
+      },
+      "ready_alarm": {
+        "name": "Ready alarm",
+        "state": {
+          "three_times": "Three times",
+          "1_minute": "1 minute",
+          "5_minutes": "5 minutes",
+          "continuous": "Until stopped"
+        }
       }
     }
   },
@@ -288,6 +321,21 @@
     },
     "mode_fixed": {
       "message": "The mode of the running cook on probe {probe} can't be changed. To use another mode, stop the cook and start a new one."
+    },
+    "setting_not_reported": {
+      "message": "The base station doesn't report this setting. Change it on the base station instead."
+    },
+    "setting_refused": {
+      "message": "The base station refused the new setting: {reason}. Check its screen, then try again."
+    },
+    "setting_no_effect": {
+      "message": "The base station accepted the new setting, but still reports the old one. Change it on the base station instead."
+    },
+    "setting_no_answer": {
+      "message": "The base station didn't answer, so the setting may or may not have changed. Check it on the base station before you try again."
+    },
+    "setting_connection_lost": {
+      "message": "The connection to the base station was lost, so the setting may or may not have changed. Check it on the base station before you try again."
     }
   }
 }

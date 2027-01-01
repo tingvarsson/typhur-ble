@@ -27,6 +27,7 @@ from .device import (
     NotInRemove,
     OtherTarget,
     ProbeNotReady,
+    SettingNotReported,
     TargetNotAccepted,
 )
 from .protocol import MAX_TARGET, MIN_TARGET
@@ -49,6 +50,13 @@ _COOK_ERRORS: dict[type[CommandError], tuple[type[HomeAssistantError], str]] = {
     OtherTarget: (HomeAssistantError, "other_target"),
     NoAnswer: (HomeAssistantError, "no_answer"),
     ConnectionLost: (HomeAssistantError, "connection_lost"),
+}
+_SETTING_ERRORS: dict[type[CommandError], str] = {
+    SettingNotReported: "setting_not_reported",
+    CommandRefused: "setting_refused",
+    NoEffect: "setting_no_effect",
+    NoAnswer: "setting_no_answer",
+    ConnectionLost: "setting_connection_lost",
 }
 
 
@@ -75,4 +83,17 @@ def cook_errors(hass: HomeAssistant, slot: int) -> Iterator[None]:
             placeholders["reason"] = err.reason or "?"
         raise error(
             translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+        ) from err
+
+
+@contextmanager
+def setting_errors() -> Iterator[None]:
+    """Raise the errors of a settings command as Home Assistant errors."""
+    try:
+        yield
+    except CommandError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=_SETTING_ERRORS[type(err)],
+            translation_placeholders={"reason": err.reason or "?"},
         ) from err

@@ -134,6 +134,8 @@ class FakeBase:
         self.drop_on_command = False  # disconnect instead of handling it
         self.echoed_id_length = 20  # a WT10 shortens the cmdId in its receipts
         self.receipt_fields: dict = {}
+        # The settings it names when it accepts a session; its reports may have them too.
+        self.settings: dict = {}
         self.failure_fields: dict = {}
         # IDs of cooks it started, which it may leave out of its reports.
         self.cook_ids: dict[str, str] = {}
@@ -149,6 +151,13 @@ class FakeBase:
         fake.echoed_id_length = 32
         fake.receipt_fields = {"deviceStatus": "normal"}
         fake.failure_fields = {"errorCode": 0}
+        # Of these, its reports only have the volume.
+        fake.settings = {
+            "screenSleepTime": 300,
+            "screenBrightness": "high",
+            "readyNotification": 3,
+            "volume": "high",
+        }
         return fake
 
     def on_write(self, frame: bytes) -> None:
@@ -198,7 +207,9 @@ class FakeBase:
             if mode == "direct":
                 if self.owner is not None and user == self.owner:
                     self.trusted = True
-                    self.send(self.receipt(command, True))
+                    receipt = self.receipt(command, True)
+                    receipt["cmdData"].update(self.settings)
+                    self.send(receipt)
                 elif self.owner is not None and self.app_owner:
                     self.send(self.receipt(command, False, 11, userId=self.owner))
                 else:
@@ -214,6 +225,8 @@ class FakeBase:
             self.send_status()
         elif cmd_type.endswith(":cooking:action") and self.trusted:
             self.act_on(command, self.apply)
+        elif cmd_type.endswith(":setting:modify") and self.trusted:
+            self.act_on(command, self.change_settings)
 
     def probe(self, color: str) -> dict:
         return next(p for p in self.probes if p["probeColor"] == color)
@@ -270,6 +283,10 @@ class FakeBase:
             probe.update(cookingState="standby", standbySec=0)
             for key in COOK_FIELDS:
                 probe.pop(key, None)
+
+    def change_settings(self, data: dict) -> None:
+        for place in (self.settings, self.report["cmdData"]):
+            place.update({k: v for k, v in data.items() if k in place})
 
     def move(self, color: str, state: str) -> None:
         """Move a probe's cook to another state, as the base does on its own."""
