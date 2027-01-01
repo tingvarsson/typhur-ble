@@ -16,6 +16,9 @@ CONF_USER_ID: Final = "user_id"
 CONF_PAIRED: Final = "paired"
 CONF_MODEL: Final = "model"
 
+# The sensor the cook actions take, as part of its unique ID.
+KEY_COOKING_STATE: Final = "cooking_state"
+
 # Option: the temperature unit the base's display is set to. The base adopts
 # the unit sent at the start of every session, as it does with the phone app.
 CONF_TEMPERATURE_UNIT: Final = "temperature_unit"

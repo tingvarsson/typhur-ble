@@ -1,0 +1,41 @@
+start_cook:
+  fields:
+    entity_id: &probe_state
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: typhur_ble
+            domain: sensor
+            device_class: enum
+    target_temperature: &target_temperature
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 212
+          step: 0.1
+          mode: box
+          unit_of_measurement: "°"
+    mode:
+      default: smart
+      selector:
+        select:
+          translation_key: cooking_mode
+          options:
+            - smart
+            - manual
+
+change_target:
+  fields:
+    entity_id: *probe_state
+    target_temperature: *target_temperature
+
+begin_resting:
+  fields:
+    entity_id: *probe_state
+
+stop_cook:
+  fields:
+    entity_id: *probe_state

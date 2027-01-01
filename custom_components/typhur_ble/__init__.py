@@ -5,6 +5,8 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     BASE_UNITS,
@@ -12,11 +14,13 @@ from .const import (
     CONF_PAIRED,
     CONF_TEMPERATURE_UNIT,
     CONF_USER_ID,
+    DOMAIN,
     UNIT_CELSIUS,
     UNIT_FAHRENHEIT,
 )
 from .coordinator import TyphurCoordinator
 from .device import TyphurBase
+from .services import async_setup_services
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -25,6 +29,8 @@ PLATFORMS: list[Platform] = [
     Platform.SELECT,
     Platform.SENSOR,
 ]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type TyphurConfigEntry = ConfigEntry[TyphurCoordinator]
 
@@ -41,6 +47,11 @@ def base_temperature_unit(hass: HomeAssistant, entry: ConfigEntry) -> str:
     option = entry.options.get(CONF_TEMPERATURE_UNIT) or default_temperature_unit(hass)
     # Accept "F"/"C" as saved by version 0.1.0.
     return BASE_UNITS.get(option, "C" if option == "C" else "F")
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TyphurConfigEntry) -> bool:

@@ -187,6 +187,69 @@ get an error that says what went wrong. Commands are never sent again by
 themselves, so if the error says that a command may or may not have worked,
 look at the base station before you try again.
 
+### Actions
+
+For automations and scripts. Each takes the **state sensor** of one or more
+probes, and temperatures in the unit of your Home Assistant system. With
+several probes, each is tried even if another one fails.
+
+| Action | Fields |
+|---|---|
+| `typhur_ble.start_cook` | `entity_id`, `target_temperature`, `mode` (`smart` or `manual`, default `smart`) |
+| `typhur_ble.change_target` | `entity_id`, `target_temperature` |
+| `typhur_ble.begin_resting` | `entity_id` |
+| `typhur_ble.stop_cook` | `entity_id` |
+
+Start a cook when a button helper is pressed:
+
+```yaml
+alias: Start the roast
+triggers:
+  - trigger: state
+    entity_id: input_button.start_the_roast
+    not_from: unavailable
+actions:
+  - action: typhur_ble.start_cook
+    data:
+      entity_id: sensor.typhur_probe_1_state
+      target_temperature: 56
+      mode: smart
+```
+
+Ask on your phone when the food should come off the heat, and tell the base
+station when you tap **Taken out**:
+
+```yaml
+alias: Ask when to take the food off the heat
+triggers:
+  - trigger: state
+    entity_id: sensor.typhur_probe_1_state
+    to: remove
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: Take the food off the heat
+      message: Tap Taken out when the food is off the heat.
+      data:
+        tag: typhur_probe_1
+        actions:
+          - action: TYPHUR_TAKEN_OUT_1
+            title: Taken out
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: TYPHUR_TAKEN_OUT_1
+    timeout: "00:15:00"
+    continue_on_timeout: false
+  - action: typhur_ble.begin_resting
+    data:
+      entity_id: sensor.typhur_probe_1_state
+```
+
+If the base station has gone on to resting by itself before you tap, the last
+action fails with an error and the cook isn't affected.
+
 ### Limits
 
 - The base station keeps targets in whole °F, so a target in °C can be up to

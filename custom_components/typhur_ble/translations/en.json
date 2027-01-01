@@ -63,6 +63,12 @@
         "fahrenheit": "Fahrenheit (°F)",
         "celsius": "Celsius (°C)"
       }
+    },
+    "cooking_mode": {
+      "options": {
+        "smart": "Smart",
+        "manual": "Manual"
+      }
     }
   },
   "entity": {
@@ -177,6 +183,60 @@
       }
     }
   },
+  "services": {
+    "start_cook": {
+      "name": "Start a cook",
+      "description": "Starts a cook on a probe that doesn't have one. Finishes when the base station shows the cook.",
+      "fields": {
+        "entity_id": {
+          "name": "Probe",
+          "description": "The state sensor of the probe, for example “Probe 1 state”."
+        },
+        "target_temperature": {
+          "name": "Target temperature",
+          "description": "The core temperature to reach, in your Home Assistant temperature unit. The base station keeps whole degrees Fahrenheit."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Smart tells you when to take the food off the heat and then lets it rest. Manual only tells you when the target is reached."
+        }
+      }
+    },
+    "change_target": {
+      "name": "Change the target",
+      "description": "Changes the target temperature of a running cook, wherever it was started. It stays the same cook.",
+      "fields": {
+        "entity_id": {
+          "name": "Probe",
+          "description": "The state sensor of the probe, for example “Probe 1 state”."
+        },
+        "target_temperature": {
+          "name": "Target temperature",
+          "description": "The new core temperature to reach, in your Home Assistant temperature unit. The base station keeps whole degrees Fahrenheit."
+        }
+      }
+    },
+    "begin_resting": {
+      "name": "Begin resting",
+      "description": "Tells the base station that the food has been taken off the heat, so that a Smart cook goes on to resting. Works only while the state of the probe is “Remove from heat”.",
+      "fields": {
+        "entity_id": {
+          "name": "Probe",
+          "description": "The state sensor of the probe, for example “Probe 1 state”."
+        }
+      }
+    },
+    "stop_cook": {
+      "name": "Stop a cook",
+      "description": "Stops the cook on a probe, wherever it was started.",
+      "fields": {
+        "entity_id": {
+          "name": "Probe",
+          "description": "The state sensor of the probe, for example “Probe 1 state”."
+        }
+      }
+    }
+  },
   "exceptions": {
     "probe_not_ready": {
       "message": "Probe {probe} isn't ready. Take it out of the charger, wait until its state is Standby, and try again."
@@ -213,6 +273,15 @@
     },
     "connection_lost": {
       "message": "The connection to the base station was lost, so the command may or may not have worked. Check probe {probe} on the base station before you try again."
+    },
+    "not_a_probe_state": {
+      "message": "{entity} isn't the state sensor of a Typhur probe. Choose one, for example “Probe 1 state”."
+    },
+    "base_not_loaded": {
+      "message": "The Typhur base station of {entity} isn't running in Home Assistant. Enable or reload it under Devices & services."
+    },
+    "not_connected": {
+      "message": "Home Assistant isn't connected to the base station of {entity}. Switch the base station on, make sure it is in Bluetooth range, and try again."
     },
     "no_target_chosen": {
       "message": "Probe {probe} has no target temperature yet. Set one, then start the cook."

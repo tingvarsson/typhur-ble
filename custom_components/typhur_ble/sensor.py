@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from . import TyphurConfigEntry
+from .const import KEY_COOKING_STATE
 from .entity import TyphurEntity, TyphurProbeEntity, probe_slots
 from .protocol import (
     ACTIVE_COOKING_STATES,
@@ -127,7 +128,7 @@ PROBE_SENSORS: tuple[TyphurProbeSensorEntityDescription, ...] = (
         value_fn=lambda p: p.battery,
     ),
     TyphurProbeSensorEntityDescription(
-        key="cooking_state",
+        key=KEY_COOKING_STATE,
         translation_key="probe_cooking_state",
         device_class=SensorDeviceClass.ENUM,
         options=COOKING_STATES,

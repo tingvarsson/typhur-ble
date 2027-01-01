@@ -35,6 +35,10 @@ def probe_slots(base: TyphurBase) -> range:
     return range(1, MODEL_PROBE_COUNTS.get(base.model or "", MAX_PROBES) + 1)
 
 
+def probe_unique_id(base: TyphurBase, slot: int, key: str) -> str:
+    return f"{base.address}_probe{slot}_{key}"
+
+
 class TyphurEntity(Entity):
     """An entity of the base station."""
 
@@ -67,7 +71,7 @@ class TyphurProbeEntity(TyphurEntity):
     ) -> None:
         super().__init__(coordinator, description)
         self.slot = slot
-        self._attr_unique_id = f"{coordinator.base.address}_probe{slot}_{description.key}"
+        self._attr_unique_id = probe_unique_id(coordinator.base, slot, description.key)
         self._attr_translation_placeholders = {"probe": str(slot)}
 
     @property
