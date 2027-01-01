@@ -1,6 +1,6 @@
 """Cooks on a real WT03, replayed against the simulated base.
 
-fixtures/wt03_cook.json holds messages between this integration and a WT03 with
+fixtures/wt03_cook.json holds messages between tools/cook.py and a WT03 with
 firmware 58, with every ID and serial number replaced and the times shifted.
 """
 

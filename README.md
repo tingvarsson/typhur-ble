@@ -356,6 +356,32 @@ python -m pytest tests/
 The tests that compare against the reference zstd encoder run only when the
 `zstd` command-line tool is installed.
 
+### Trying a base station without Home Assistant
+
+`tools/cook.py` shows the status of a base station and controls it from a
+computer with Bluetooth, using the same code as the integration. It is useful
+for testing other models. The base station accepts one Bluetooth connection at
+a time, so first disable its entry in Home Assistant and turn off Bluetooth on
+your phone. Then, with [uv](https://docs.astral.sh/uv/) installed:
+
+```sh
+uv run tools/cook.py session
+```
+
+`session` keeps one connection open, shows the status live and takes typed
+commands such as `start 56`, `target 60`, `stop` and `set volume low`. Type
+`help` for all of them, or run `uv run tools/cook.py --help` for single
+commands.
+
+The tool never pairs. If the base station was paired with Home Assistant rather
+than set up in the Typhur app, put the ID it was paired with in the environment
+variable `TYPHUR_USER_ID`. It is the `user_id` of the Typhur entry in
+`.storage/core.config_entries` in Home Assistant's configuration folder. That
+file also holds passwords and tokens of other integrations, so don't share it.
+
+The messages are added to `typhur.log`, with account IDs, serial numbers and
+cook IDs masked. Look through it before you attach it to an issue.
+
 ### Releasing (maintainers)
 
 1. Set `version` in `custom_components/typhur_ble/manifest.json` to the
