@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import json
 import logging
 import secrets
 import time
@@ -15,6 +16,7 @@ from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
+from .mask import Masker
 from .protocol import (
     CMD_APPLY_TRUST,
     CMD_PAIR_RESULT,
@@ -60,6 +62,9 @@ _FRAGMENT_DELAY = 0.05
 _DEFAULT_MAX_FRAME = 20
 # The app negotiates an MTU of 251; larger frames gain nothing.
 _MAX_FRAME = 247
+# Bytes of undecodable data to log: enough for the frame or envelope header,
+# too few to hold an ID, which couldn't be masked there.
+_LOGGED_BYTES = 6
 
 
 class PairingRequired(BleakError):
@@ -77,6 +82,10 @@ class TrustRefused(BleakError):
 def new_user_id() -> str:
     """A random 18-digit ID, shaped like a Typhur account ID, to pair with."""
     return str(secrets.randbelow(9 * 10**17) + 10**17)
+
+
+def _head(data: bytes) -> str:
+    return f"{len(data)} bytes starting {data[:_LOGGED_BYTES].hex(' ')}"
 
 
 class TyphurBase:
@@ -120,6 +129,18 @@ class TyphurBase:
         self._pending: dict[str, asyncio.Queue[Receipt | None]] = {}
         self._status_event = asyncio.Event()
         self._listeners: list[Callable[[], None]] = []
+        self._masker = Masker()
+        self._masker.learn("address", address)
+        self._masker.learn("device", device_id_from_address(address))
+        if user_id:
+            self._masker.learn("account", user_id)
+
+    def mask(self, value: Any) -> Any:
+        """A copy of a message or text that is safe to log or share."""
+        return self._masker.mask(value)
+
+    def _masked_json(self, message: dict[str, Any]) -> str:
+        return json.dumps(self.mask(message), separators=(",", ":"))
 
     # -- state / listeners -------------------------------------------------
 
@@ -143,6 +164,8 @@ class TyphurBase:
         if advertisement is None:
             return
         self.advertisement = advertisement
+        if advertisement.serial:
+            self._masker.learn("serial", advertisement.serial)
         if advertisement.model and not self.model:
             self.model = advertisement.model
             self._save(model=advertisement.model)
@@ -264,7 +287,7 @@ class TyphurBase:
                 self._trusted(user_id)
                 return True
             _LOGGER.debug(
-                "%s: direct session refused (%s)", self.address, receipt.error_text
+                "%s: direct session refused (%s)", self.address, self.mask(receipt.error_text)
             )
             if attempt == 0 and receipt.user_id and receipt.user_id != user_id:
                 user_id = receipt.user_id
@@ -275,6 +298,7 @@ class TyphurBase:
     async def _pair(self) -> None:
         if not self.user_id or self.user_id == PLACEHOLDER_USER_ID:
             self.user_id = new_user_id()
+            self._masker.learn("account", self.user_id)
             self._save(user_id=self.user_id, paired=False)
         _LOGGER.info("%s: asking the base to pair with Home Assistant", self.address)
         cmd_id, queue = await self._send_tracked(
@@ -298,7 +322,7 @@ class TyphurBase:
             raise TrustRefused("the base didn't answer the pairing request")
         if not receipt.success:
             self.trusted = False
-            raise TrustRefused(f"the base refused to pair ({receipt.error_text})")
+            raise TrustRefused(f"the base refused to pair ({self.mask(receipt.error_text)})")
         _LOGGER.info("%s: paired with Home Assistant", self.address)
         self._trusted(self.user_id)
         # The app tells the base the pairing is complete once the base is
@@ -448,7 +472,7 @@ class TyphurBase:
                 self.address,
                 command["cmdType"],
                 len(frames),
-                command,
+                self._masked_json(command),
             )
             for index, frame in enumerate(frames):
                 if index:
@@ -461,25 +485,27 @@ class TyphurBase:
         try:
             payloads = self._assembler.feed(bytes(data))
         except ProtocolError as err:
-            _LOGGER.debug("%s: bad frame %s: %s", self.address, bytes(data).hex(" "), err)
+            _LOGGER.debug("%s: bad frame (%s): %s", self.address, _head(bytes(data)), err)
             self._assembler.reset()
             return
         changed = False
         for frame_type, payload in payloads:
             if frame_type != FRAME_TYPE_CUSTOM_DATA:
                 _LOGGER.debug(
-                    "%s: ignoring BluFi frame 0x%02X: %s", self.address, frame_type, payload.hex(" ")
+                    "%s: ignoring BluFi frame 0x%02X (%s)", self.address, frame_type, _head(payload)
                 )
                 continue
             try:
                 message = decode_message(payload)
             except (ProtocolError, ValueError) as err:
-                _LOGGER.debug("%s: undecodable payload %s: %s", self.address, payload.hex(" "), err)
+                _LOGGER.debug(
+                    "%s: undecodable payload (%s): %s", self.address, _head(payload), err
+                )
                 continue
             # Only a decoded message counts as a sign of life, so the watchdog
             # reconnects when a link delivers nothing but garbage.
             self.last_message_monotonic = time.monotonic()
-            _LOGGER.debug("%s: received %s", self.address, message)
+            _LOGGER.debug("%s: received %s", self.address, self._masked_json(message))
             changed |= self._handle_message(message)
         if changed:
             self._notify_listeners()

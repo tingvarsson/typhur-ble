@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import logging
 import sys
 import types
 
@@ -62,7 +63,7 @@ def _load_device():
     package = types.ModuleType("typhur_ble")
     package.__path__ = [str(PACKAGE)]
     sys.modules["typhur_ble"] = package
-    for name in ("zstd", "protocol", "device"):
+    for name in ("zstd", "protocol", "mask", "device"):
         spec = importlib.util.spec_from_file_location(f"typhur_ble.{name}", PACKAGE / f"{name}.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[f"typhur_ble.{name}"] = module
@@ -476,3 +477,116 @@ def test_cooking_mode():
         assert base.status.probes[2].cooking_mode is None
 
     _run(scenario())
+
+
+SERIALS = [f"WTG000123456{n}" for n in (7, 8, 9)] + ["WTG0001234570"]
+COOK_ID = "aa11bb22cc33dd44ee55ff6600778899"
+
+
+def test_logged_messages_mask_ids(caplog):
+    """Including the owner's account ID, which the base names when it refuses."""
+    owner = "987654321098765432"
+
+    async def scenario():
+        fake = FakeBase(owner=owner, app_owner=True)
+        base, _ = _make(fake, has_user=True)
+        await base.connect()
+        return base
+
+    with caplog.at_level(logging.DEBUG, logger="typhur_ble"):
+        base = _run(scenario())
+    for secret in [owner, COOK_ID, "AABBCCDDEEFF", *SERIALS]:
+        assert secret not in caplog.text
+    # Every message is still there, in both directions.
+    assert "BT:apply:trust" in caplog.text and "WT04:status:report" in caplog.text
+    assert base.mask(COOK_ID) in caplog.text
+    # Masking is only for the log: the readings keep the real IDs.
+    assert base.status.probes[1].raw["cookUuid"] == COOK_ID
+
+
+def test_variants_of_id_fields_are_masked():
+    base, _ = _make(FakeBase())
+    masked = base.mask(
+        {
+            "lastCookUuid": "ef" * 16,
+            "ownerUserId": "222222222222222",
+            "cmdId": "1a" * 16,
+            "cmdData": {"cmdId": "3b" * 16},
+        }
+    )
+    assert masked["lastCookUuid"].startswith("<cook:")
+    assert masked["ownerUserId"].startswith("<account:")
+    # Command IDs tie receipts to commands in a log.
+    assert (masked["cmdId"], masked["cmdData"]["cmdId"]) == ("1a" * 16, "3b" * 16)
+
+
+def test_address_is_masked_in_bluez_paths():
+    base, _ = _make(FakeBase())
+    path = "dev_" + base.address.replace(":", "_")
+    masked = base.mask(f"device '{path}' not found")
+    assert masked == f"device 'dev_{base.mask(base.address)}' not found"
+
+
+def test_same_id_same_mask():
+    async def scenario():
+        fake = FakeBase(owner=OWNER)
+        first, second = await _connected(fake), await _connected(FakeBase(owner=OWNER))
+        other = "00" * 16
+        assert first.mask(COOK_ID) == second.mask(COOK_ID) != COOK_ID
+        assert first.mask({"cookUuid": other}) != first.mask({"cookUuid": COOK_ID})
+        assert first.mask({"cookUuid": COOK_ID})["cookUuid"] == first.mask(COOK_ID)
+        # Some firmware sends cmdData as a JSON string.
+        packed = first.mask({"cmdData": json.dumps({"deviceSn": "WTG9999999999"})})
+        assert "WTG9999999999" not in packed["cmdData"]
+
+    _run(scenario())
+
+
+def test_undecodable_data_is_not_dumped_to_the_log(caplog):
+    """Bytes that can't be decoded can't be masked either."""
+    secret = b'{"deviceSn":"WTG0001234567"'
+
+    async def scenario():
+        fake = FakeBase(owner=OWNER)
+        await _connected(fake)
+        payload = protocol.pack_envelope(secret)
+        for frame in (
+            protocol.build_frames(payload[:-1], 100, 200)[0],  # bad envelope
+            protocol.build_frames(payload, 101, 200)[0],  # not JSON
+            bytes([0x49, 0, 102, len(secret)]) + secret,  # not custom data
+            bytes([protocol.FRAME_TYPE_CUSTOM_DATA, protocol.FC_ENCRYPTED, 103, len(secret)])
+            + secret,
+        ):
+            fake.client.notify(frame)
+
+    with caplog.at_level(logging.DEBUG, logger="typhur_ble"):
+        _run(scenario())
+    assert secret[2:10].hex(" ") not in caplog.text
+    assert b"WTG0001".hex(" ") not in caplog.text
+    for line in ("undecodable payload", "ignoring BluFi frame", "bad frame"):
+        assert line in caplog.text
+
+
+def test_error_messages_mask_ids(caplog):
+    cook_id = "0123456789abcdef0123456789abcdef"
+
+    class Refusing(FakeBase):
+        def respond(self, command):
+            receipt = self.receipt(command, False, 5)
+            receipt["cmdData"]["errorReason"] = f"account 222222222222222222 busy with {cook_id}"
+            receipt["cmdData"]["cookUuid"] = cook_id
+            self.send(receipt)
+
+    async def scenario():
+        base, _ = _make(Refusing(), has_user=False)
+        try:
+            await base.connect(pair=True)
+        except device_module.TrustRefused as err:
+            return str(err)
+        raise AssertionError("expected TrustRefused")
+
+    with caplog.at_level(logging.DEBUG, logger="typhur_ble"):
+        message = _run(scenario())
+    for text in (message, caplog.text):
+        assert "222222222222222222" not in text and cook_id not in text
+    assert "busy with" in message
